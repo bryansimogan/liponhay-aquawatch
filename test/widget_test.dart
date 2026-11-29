@@ -5,6 +5,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:fish_farm_app/app_theme.dart';
@@ -16,6 +17,8 @@ import 'package:fish_farm_app/models/mortality_record.dart';
 import 'package:fish_farm_app/models/sensor_data.dart';
 import 'package:fish_farm_app/models/water_quality.dart';
 import 'package:fish_farm_app/screens/dashboard_screen.dart';
+import 'package:fish_farm_app/screens/settings_screen.dart';
+import 'package:fish_farm_app/services/app_store.dart';
 import 'package:fish_farm_app/services/i18n.dart';
 import 'package:fish_farm_app/services/offline_cache_service.dart';
 import 'package:fish_farm_app/services/sync_service.dart';
@@ -374,27 +377,51 @@ void main() {
       expect(SyncService.relativeLabel(future), 'just now');
     });
 
-    testWidgets('connection chips distinguish phone, server, and controller',
+    testWidgets('Settings keeps two status pills on one row with a flat header',
         (tester) async {
+      tester.view.physicalSize = const Size(320, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final store = AppStore(simulation: true);
+      addTearDown(store.dispose);
       final sync = SyncService.instance;
       sync.phoneOnline.value = true;
       sync.serverOnline.value = false;
-      sync.online.value = true;
-      sync.ageLabel.value = '10 s ago';
-      await tester.pumpWidget(_wrap(const SyncPill()));
-      await tester.pumpAndSettle();
-      expect(find.text('Phone Online'), findsOneWidget);
-      expect(find.text('Server Offline'), findsOneWidget);
-      expect(find.text('ESP32 Online'), findsOneWidget);
-      expect(find.text('Last sync 10 s ago'), findsOneWidget);
-
-      sync.serverOnline.value = true;
       sync.online.value = false;
-      sync.ageLabel.value = '2 mins ago';
+      sync.lastSynced.value = DateTime.now().subtract(const Duration(days: 2));
+      sync.ageLabel.value = '2 days ago';
+      addTearDown(() {
+        sync.phoneOnline.value = null;
+        sync.serverOnline.value = null;
+        sync.lastSynced.value = null;
+        sync.ageLabel.value = 'never';
+      });
+      await tester.pumpWidget(ChangeNotifierProvider.value(
+        value: store,
+        child: _wrap(const SettingsScreen()),
+      ));
       await tester.pumpAndSettle();
-      expect(find.text('Server Online'), findsOneWidget);
-      expect(find.text('ESP32 Offline'), findsOneWidget);
-      expect(find.text('Last sync 2 mins ago'), findsOneWidget);
+      final title = tester.getCenter(find.text('Settings').first);
+      final phone = tester.getCenter(find.text('Online'));
+      final hardware = tester.getCenter(find.text('Last synced 2 days ago'));
+      expect(phone.dx, greaterThan(title.dx));
+      expect(hardware.dx, greaterThan(phone.dx));
+      expect(phone.dy, closeTo(title.dy, 1));
+      expect(hardware.dy, closeTo(title.dy, 1));
+      expect(find.text('Firebase server · Offline'), findsOneWidget);
+
+      sync.phoneOnline.value = false;
+      sync.online.value = true;
+      await tester.pumpAndSettle();
+      expect(find.text('Offline'), findsOneWidget);
+      expect(find.text('Synced'), findsOneWidget);
+      final header = tester.widget<Container>(find
+          .descendant(
+              of: find.byType(AppHeader), matching: find.byType(Container))
+          .first);
+      expect(header.decoration, isNull);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('banner names which link dropped', (tester) async {

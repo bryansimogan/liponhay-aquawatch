@@ -142,39 +142,51 @@ class _SettingsScreenState extends State<SettingsScreen> {
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
               children: [
                 Reveal(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Settings',
-                              style: TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w700,
-                                color: AppTheme.of(context).ink,
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final palette = AppTheme.of(context);
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    'Settings',
+                                    maxLines: 1,
+                                    style: TextStyle(
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.w700,
+                                      color: palette.ink,
+                                    ),
+                                  ),
+                                ),
                               ),
-                            ),
-                            SizedBox(height: 3),
-                            Text(
-                              'Connection, alerts, and system info.',
-                              style: TextStyle(
-                                  fontSize: 12,
-                                  color: AppTheme.of(context).inkSoft),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(maxWidth: 150),
-                          child: SyncPill(),
-                        ),
-                      ),
-                    ],
+                              const SizedBox(width: 6),
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                    maxWidth: constraints.maxWidth * .65),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerRight,
+                                  child: ConnectionStatusPills(
+                                      compact: constraints.maxWidth < 345),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            'Connection, alerts, and system info.',
+                            style:
+                                TextStyle(fontSize: 12, color: palette.inkSoft),
+                          ),
+                        ],
+                      );
+                    },
                   ),
                 ),
                 const SizedBox(height: 16),

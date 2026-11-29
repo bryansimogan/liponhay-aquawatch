@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import '../app_theme.dart';
 import '../services/sync_service.dart';
 
-/// The Dashboard uses a single row and leaves connection diagnostics to Settings.
-class DashboardSyncPills extends StatelessWidget {
-  const DashboardSyncPills({super.key, this.compact = false});
+/// Independent phone internet and ESP32 sync indicators in one row.
+class ConnectionStatusPills extends StatelessWidget {
+  const ConnectionStatusPills({super.key, this.compact = false});
 
   final bool compact;
 
@@ -54,59 +54,13 @@ class DashboardSyncPills extends StatelessWidget {
   }
 }
 
-/// Distinct connection states using the existing compact status chips.
-class SyncPill extends StatelessWidget {
-  const SyncPill({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final sync = SyncService.instance;
-    return ListenableBuilder(
-      listenable: Listenable.merge(
-          [sync.phoneOnline, sync.serverOnline, sync.online, sync.ageLabel]),
-      builder: (context, _) {
-        final palette = AppTheme.of(context);
-        Widget chip(String name, bool? reachable, IconData icon) {
-          final status = switch (reachable) {
-            true => 'Online',
-            false => 'Offline',
-            null => 'Checking',
-          };
-          return _Chip(
-            icon: icon,
-            label: '$name $status',
-            color: reachable == true ? palette.aqua : palette.amber,
-          );
-        }
-
-        return Wrap(
-          spacing: 6,
-          runSpacing: 4,
-          children: [
-            chip('Phone', sync.phoneOnline.value, Icons.wifi_rounded),
-            chip('Server', sync.serverOnline.value, Icons.cloud_outlined),
-            chip('ESP32', sync.online.value, Icons.sensors_rounded),
-            _Chip(
-              icon: Icons.schedule_rounded,
-              label: 'Last sync ${sync.ageLabel.value}',
-              color: palette.deep,
-            ),
-          ],
-        );
-      },
-    );
-  }
-}
-
 class _Chip extends StatelessWidget {
-  final IconData? icon;
   final bool dot;
   final bool compact;
   final String label;
   final Color color;
 
   const _Chip({
-    this.icon,
     this.dot = false,
     this.compact = false,
     required this.label,
@@ -127,13 +81,7 @@ class _Chip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (icon != null) ...[
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 220),
-              child: Icon(icon, key: ValueKey(icon), size: 12, color: color),
-            ),
-            const SizedBox(width: 5),
-          ] else if (dot) ...[
+          if (dot) ...[
             Container(
               width: 6,
               height: 6,

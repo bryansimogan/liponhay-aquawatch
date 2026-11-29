@@ -308,7 +308,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   key: _kConn,
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerRight,
-                  child: DashboardSyncPills(compact: compact),
+                  child: ConnectionStatusPills(compact: compact),
                 ),
               ),
             ],

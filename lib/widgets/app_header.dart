@@ -66,10 +66,7 @@ class AppHeader extends StatelessWidget {
         selectedPondId != null && onPondChanged != null && Pond.hasChoice;
 
     return Container(
-      decoration: BoxDecoration(
-        color: palette.header,
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
-      ),
+      color: palette.header,
       child: SafeArea(
         bottom: false,
         child: Padding(
