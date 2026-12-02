@@ -92,7 +92,7 @@ void main() {
   test('mortality insert, edit, and deletion update the same farm totals',
       () async {
     SharedPreferences.setMockInitialValues({});
-    final store = AppStore(simulation: false);
+    final store = AppStore();
     addTearDown(store.dispose);
     await store.init();
     MortalityRecord record(int count) => MortalityRecord(
@@ -117,7 +117,7 @@ void main() {
       () async {
     SharedPreferences.setMockInitialValues({});
     final now = DateTime.fromMillisecondsSinceEpoch(start);
-    final store = AppStore(simulation: false, clock: () => now);
+    final store = AppStore(clock: () => now);
     addTearDown(store.dispose);
     await store.init();
     store.stock = const Stocking(n: 1000, area: 250, date: '2026-11-19');

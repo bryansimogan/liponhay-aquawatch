@@ -17,7 +17,7 @@ flutter build apk --release
 
 To display the pond's GSM SIM number in Settings, pass `--dart-define=GSM_NUMBER=<number>` when building. SMS recipients are managed separately in the app.
 
-The app opens in live mode. Demo Mode controls and the alternate demo entry point have been removed. The legacy demo preference is cleared on startup, and demo stock/harvest data is not imported into a fresh live store.
+The app uses live pond readings and retains the existing live records. Startup clears the retired demo setting.
 
 ## Connection status and printing
 

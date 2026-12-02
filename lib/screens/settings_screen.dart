@@ -41,7 +41,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
-    if (!context.read<AppStore>().simulation) _loadSettings();
+    _loadSettings();
     _clock = Timer.periodic(const Duration(minutes: 1), (_) {
       if (mounted) setState(() {});
     });
@@ -235,41 +235,39 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ),
                 ),
-                if (!context.read<AppStore>().simulation) ...[
-                  const SizedBox(height: 18),
-                  _sectionLabel('GSM / SMS'),
-                  Reveal(
-                    delayMs: 160,
-                    child: _card(
-                      icon: Icons.sim_card_outlined,
-                      iconColor: AppTheme.of(context).deep,
-                      title: 'GSM number',
-                      subtitle: _gsmNumber.isEmpty
-                          ? L('Not configured', 'Walang nakatakdang numero')
-                          : _gsmNumber,
-                      trailing: const SizedBox.shrink(),
+                const SizedBox(height: 18),
+                _sectionLabel('GSM / SMS'),
+                Reveal(
+                  delayMs: 160,
+                  child: _card(
+                    icon: Icons.sim_card_outlined,
+                    iconColor: AppTheme.of(context).deep,
+                    title: 'GSM number',
+                    subtitle: _gsmNumber.isEmpty
+                        ? L('Not configured', 'Walang nakatakdang numero')
+                        : _gsmNumber,
+                    trailing: const SizedBox.shrink(),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Reveal(
+                  delayMs: 200,
+                  child: _card(
+                    icon: Icons.sms_outlined,
+                    iconColor: AppTheme.of(context).deep,
+                    title: 'SMS recipient',
+                    subtitle: _loadingSms ? 'Loading...' : _smsRecipient,
+                    trailing: TextButton(
+                      onPressed: _loadingSms ? null : _showSmsDialog,
+                      child: const Text('Change'),
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  Reveal(
-                    delayMs: 200,
-                    child: _card(
-                      icon: Icons.sms_outlined,
-                      iconColor: AppTheme.of(context).deep,
-                      title: 'SMS recipient',
-                      subtitle: _loadingSms ? 'Loading...' : _smsRecipient,
-                      trailing: TextButton(
-                        onPressed: _loadingSms ? null : _showSmsDialog,
-                        child: const Text('Change'),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Reveal(
-                    delayMs: 240,
-                    child: _promoCard(),
-                  ),
-                ],
+                ),
+                const SizedBox(height: 8),
+                Reveal(
+                  delayMs: 240,
+                  child: _promoCard(),
+                ),
                 const SizedBox(height: 18),
                 _sectionLabel(L('LANGUAGE', 'WIKA')),
                 Reveal(delayMs: 280, child: _languageCard()),

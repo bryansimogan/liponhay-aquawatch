@@ -1,11 +1,9 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../app_theme.dart';
 import '../models/mortality_record.dart';
 import '../models/mortality_analysis.dart';
@@ -28,20 +26,20 @@ import '../widgets/reveal.dart';
 /// over on its own — a record filed on 1 October lands in October because the
 /// month is read off its date, never stored as a bare name.
 class MortalityScreen extends StatefulWidget {
-  const MortalityScreen({super.key});
+  const MortalityScreen({super.key, this.firebase});
+
+  final FirebaseService? firebase;
 
   @override
   State<MortalityScreen> createState() => _MortalityScreenState();
 }
 
 class _MortalityScreenState extends State<MortalityScreen> {
-  final FirebaseService _firebase = FirebaseService();
+  late final FirebaseService _firebase = widget.firebase ?? FirebaseService();
   late final AppStore _store;
   StreamSubscription<List<MortalityRecord>>? _subscription;
 
   String _pondId = 'pond1';
-  bool get _simMode => _store.simulation;
-  String _demoKey(String pondId) => 'demo_mortality_$pondId';
   bool _loading = true;
 
   /// Every record for the pond. Filtered to [_selectedYear]/[_selectedMonth]
@@ -86,51 +84,17 @@ class _MortalityScreenState extends State<MortalityScreen> {
     final pondId = _pondId;
     unawaited(_subscription?.cancel());
     setState(() => _loading = true);
-    var initial = <MortalityRecord>[];
-    if (_simMode) {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_demoKey(pondId));
-      if (raw != null) {
-        try {
-          initial = (jsonDecode(raw) as List)
-              .whereType<Map>()
-              .map((row) => MortalityRecord.fromMap(row['id'] as String, row))
-              .toList();
-        } on FormatException {
-          initial = [];
-        } on TypeError {
-          initial = [];
-        }
-      }
-    } else {
-      initial = await OfflineCacheService.mortality(pondId);
-    }
+    final initial = await OfflineCacheService.mortality(pondId);
     if (!mounted || pondId != _pondId) return;
     setState(() {
       _records = initial;
       _loading = false;
     });
-    if (_simMode) {
-      _store.replaceMortalityRecords(pondId, initial);
-      return;
-    }
     _subscription = _firebase.mortalityStream(pondId).listen((records) {
       if (mounted && pondId == _pondId) {
         setState(() => _records = records);
       }
     }, onError: (Object _) {});
-  }
-
-  Future<void> _saveDemo(String pondId, List<MortalityRecord> records) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _demoKey(pondId),
-      jsonEncode([
-        for (final record in records) {'id': record.id, ...record.toMap()},
-      ]),
-    );
-    if (mounted && _pondId == pondId) setState(() => _records = records);
-    _store.replaceMortalityRecords(pondId, records);
   }
 
   /// Records in the active period, newest first.
@@ -228,19 +192,15 @@ class _MortalityScreenState extends State<MortalityScreen> {
     }
     final existing = _editing;
     final pondId = existing?.pondId ?? _pondId;
-    final reportedAt = _reportedAt ??= _simMode
-        ? DateTime.fromMillisecondsSinceEpoch(_store.nowMs)
-        : DateTime.now();
+    final reportedAt = _reportedAt ??= DateTime.now();
     final species = existing?.species ?? MortalityRecord.speciesForPond(pondId);
 
     FocusScope.of(context).unfocus();
     setState(() => _saving = true);
     late MortalityRecord record;
     try {
-      final id = existing?.id ??
-          (_pendingId ??= _simMode
-              ? DateTime.now().microsecondsSinceEpoch.toString()
-              : _firebase.newMortalityId(pondId));
+      final id =
+          existing?.id ?? (_pendingId ??= _firebase.newMortalityId(pondId));
       var analysis = existing?.analysis ?? _pendingAnalysis;
       if (existing == null && analysis == null) {
         analysis = await _analyze(pondId, species, reportedAt);
@@ -261,22 +221,15 @@ class _MortalityScreenState extends State<MortalityScreen> {
         analysis: analysis,
       );
 
-      if (_simMode) {
-        await _saveDemo(pondId, [
-          record,
-          ..._records.where((previous) => previous.id != record.id),
-        ]);
-      } else {
-        final write = existing == null
-            ? _firebase.addMortalityRecord(record)
-            : _firebase.updateMortalityCount(
-                pondId: record.pondId,
-                recordId: record.id,
-                count: record.count,
-                notes: record.notes,
-              );
-        await write.timeout(const Duration(seconds: 12));
-      }
+      final write = existing == null
+          ? _firebase.addMortalityRecord(record)
+          : _firebase.updateMortalityCount(
+              pondId: record.pondId,
+              recordId: record.id,
+              count: record.count,
+              notes: record.notes,
+            );
+      await write.timeout(const Duration(seconds: 12));
     } catch (_) {
       if (mounted) {
         setState(() => _saving = false);
@@ -313,14 +266,11 @@ class _MortalityScreenState extends State<MortalityScreen> {
     String species,
     DateTime eventAt,
   ) async {
-    final captured = !_simMode && pondId == 'pond1' && _store.hasCurrentReading
+    final captured = pondId == 'pond1' && _store.hasCurrentReading
         ? MortalityReading.fromSensor(_store.currentReading)
         : null;
-    final readings = _simMode
-        ? _store.demoReadings
-            .map(MortalityReading.fromSensor)
-            .whereType<MortalityReading>()
-        : await _firebase.getMortalityReadings(pondId, eventAt: eventAt);
+    final readings =
+        await _firebase.getMortalityReadings(pondId, eventAt: eventAt);
     return MortalityAnalysis.evaluate([
       if (captured != null) captured,
       ...readings,
@@ -369,13 +319,9 @@ class _MortalityScreenState extends State<MortalityScreen> {
 
     setState(() => _deletingId = r.id);
     try {
-      if (_simMode) {
-        await _saveDemo(r.pondId, _records.where((x) => x.id != r.id).toList());
-      } else {
-        await _firebase
-            .deleteMortalityRecord(pondId: r.pondId, recordId: r.id)
-            .timeout(const Duration(seconds: 12));
-      }
+      await _firebase
+          .deleteMortalityRecord(pondId: r.pondId, recordId: r.id)
+          .timeout(const Duration(seconds: 12));
     } catch (_) {
       if (mounted)
         _toast(
@@ -741,15 +687,10 @@ class _MortalityScreenState extends State<MortalityScreen> {
           if (!isEditing) ...[
             const SizedBox(height: 10),
             Text(
-              _simMode
-                  ? L(
-                      'Matches demo readings to the report time.',
-                      'Hahanapin ang demo reading na pinakamalapit sa oras ng pag-uulat.',
-                    )
-                  : L(
-                      'Matches recorded ESP32 readings to the report time.',
-                      'Hahanapin ang ESP32 reading na pinakamalapit sa oras ng pag-uulat.',
-                    ),
+              L(
+                'Matches recorded ESP32 readings to the report time.',
+                'Hahanapin ang ESP32 reading na pinakamalapit sa oras ng pag-uulat.',
+              ),
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ],

@@ -34,15 +34,13 @@ class ManagementLogs {
         },
       };
 
-  ManagementLogs receive(SensorData sample, {bool allowDemoTimeJump = false}) {
-    if (sample.timestamp < lastReadingAt ||
-        (!allowDemoTimeJump && sample.timestamp == lastReadingAt) ||
+  ManagementLogs receive(SensorData sample) {
+    if (sample.timestamp <= lastReadingAt ||
         SensorData.tryFromHistoryMap(sample.toMap()) == null) {
       return this;
     }
     final records = [for (final i in incidents) Incident.fromMap(i.toMap())];
-    final gap = !allowDemoTimeJump &&
-        lastReadingAt > 0 &&
+    final gap = lastReadingAt > 0 &&
         sample.timestamp - lastReadingAt > maxVerificationGap.inMilliseconds;
     final values = {
       'ph': sample.ph,
@@ -88,7 +86,7 @@ class ManagementLogs {
           val: formatReading(p, value),
           ts: sample.timestamp,
           lvl: level,
-          sms: allowDemoTimeJump,
+          sms: false,
           d0: distance(p, value),
           latestValue: value,
           latestAt: sample.timestamp,

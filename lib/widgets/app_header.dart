@@ -1,6 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
-import '../services/app_store.dart';
 import '../services/i18n.dart';
 import '../app_theme.dart';
 import '../screens/notifications_screen.dart';
@@ -141,12 +139,8 @@ extension on AppHeader {
 
   Widget _bell(BuildContext context) {
     final onTap = _openNotifications(context);
-    final demo = context.watch<AppStore?>();
     if (notificationCount != null) {
       return _BellButton(count: notificationCount!, onTap: onTap);
-    }
-    if (demo?.simulation == true) {
-      return _BellButton(count: demo!.unseenNotes, onTap: onTap);
     }
     return ValueListenableBuilder<int>(
       valueListenable: NotificationService.instance.unreadCount,

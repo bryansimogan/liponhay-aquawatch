@@ -1,16 +1,75 @@
-import 'dart:convert';
+import 'dart:async';
 
 import 'package:fish_farm_app/app_theme.dart';
 import 'package:fish_farm_app/models/mortality_record.dart';
 import 'package:fish_farm_app/models/mortality_analysis.dart';
 import 'package:fish_farm_app/screens/mortality_screen.dart';
 import 'package:fish_farm_app/services/app_store.dart';
+import 'package:fish_farm_app/services/firebase_service.dart';
 import 'package:fish_farm_app/services/i18n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+class _MortalityService extends FirebaseService {
+  _MortalityService({List<MortalityRecord> saved = const []})
+      : records = {for (final record in saved) record.id: record};
+
+  final Map<String, MortalityRecord> records;
+  final _changes =
+      StreamController<List<MortalityRecord>>.broadcast(sync: true);
+  List<MortalityReading> Function(DateTime) readings = (_) => const [];
+
+  Future<void> close() => _changes.close();
+
+  @override
+  Stream<List<MortalityRecord>> mortalityStream(String pondId) =>
+      Stream.multi((stream) {
+        stream.addSync(records.values.toList());
+        final subscription = _changes.stream.listen(stream.addSync);
+        stream.onCancel = subscription.cancel;
+      });
+
+  @override
+  Future<List<MortalityReading>> getMortalityReadings(String pondId,
+          {required DateTime eventAt}) async =>
+      readings(eventAt);
+
+  @override
+  String newMortalityId(String pondId) => 'new-record';
+
+  @override
+  Future<void> addMortalityRecord(MortalityRecord record) async {
+    records[record.id] = record;
+    _changes.add(records.values.toList());
+  }
+
+  @override
+  Future<void> updateMortalityCount({
+    required String pondId,
+    required String recordId,
+    required int count,
+    String? notes,
+  }) async {
+    final saved = records[recordId]!;
+    await addMortalityRecord(MortalityRecord.fromMap(recordId, {
+      ...saved.toMap(),
+      'count': count,
+      if (notes != null) 'notes': notes,
+    }));
+  }
+
+  @override
+  Future<void> deleteMortalityRecord({
+    required String pondId,
+    required String recordId,
+  }) async {
+    records.remove(recordId);
+    _changes.add(records.values.toList());
+  }
+}
 
 void main() {
   setUp(() async {
@@ -33,22 +92,25 @@ void main() {
         possibleCause: '',
         timestamp: reportedAt.millisecondsSinceEpoch,
         analysis: analysis);
-    SharedPreferences.setMockInitialValues({
-      'aqua_language': 'en',
-      'demo_mortality_pond1': jsonEncode([
-        {'id': record.id, ...record.toMap()}
-      ]),
-    });
-    final store = AppStore(simulation: true);
+    final service = _MortalityService(saved: [record]);
+    service.readings = (eventAt) => [
+          MortalityReading(
+            timestamp: eventAt.millisecondsSinceEpoch,
+            ph: 10.5,
+            temperature: 29,
+            dissolvedOxygen: 6,
+          ),
+        ];
+    addTearDown(service.close);
+    final store = AppStore();
     addTearDown(store.dispose);
     addTearDown(() => appLang = 'tl');
     await store.init();
-    store.stopReadings();
-    store.simProblem('ph', critical: true);
     await tester.pumpWidget(ChangeNotifierProvider.value(
         value: store,
         child: MaterialApp(
-            theme: AppTheme.lightTheme, home: const MortalityScreen())));
+            theme: AppTheme.lightTheme,
+            home: MortalityScreen(firebase: service))));
     await tester.pumpAndSettle();
     await tester.tap(find.text('2 fish · Pond 1'));
     await tester.pumpAndSettle();
@@ -70,16 +132,29 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final store = AppStore(simulation: true);
+    final service = _MortalityService();
+    service.readings = (eventAt) => [
+          MortalityReading(
+            timestamp: eventAt.millisecondsSinceEpoch,
+            ph: 7.9,
+            temperature: 29,
+            dissolvedOxygen: 1.2,
+          ),
+        ];
+    addTearDown(service.close);
+    final store = AppStore();
     addTearDown(store.dispose);
     addTearDown(() => appLang = 'tl');
     await store.init();
-    store.stopReadings();
-    store.simProblem('o', critical: true);
+    final subscription = service
+        .mortalityStream('pond1')
+        .listen((records) => store.replaceMortalityRecords('pond1', records));
+    addTearDown(subscription.cancel);
     await tester.pumpWidget(ChangeNotifierProvider.value(
         value: store,
         child: MaterialApp(
-            theme: AppTheme.lightTheme, home: const MortalityScreen())));
+            theme: AppTheme.lightTheme,
+            home: MortalityScreen(firebase: service))));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Log'));
     await tester.pumpAndSettle();
@@ -93,10 +168,8 @@ void main() {
     expect(find.text('HOW WAS THIS CAUSE FOUND?'), findsOneWidget);
     expect(find.byIcon(Icons.check_rounded), findsWidgets);
     expect(find.text('Fish gasping at surface'), findsWidgets);
-    final prefs = await SharedPreferences.getInstance();
-    final saved = (jsonDecode(prefs.getString('demo_mortality_pond1')!) as List)
-        .single as Map;
-    final original = MortalityRecord.fromMap(saved['id'] as String, saved);
+    final original = service.records.values.single;
+    final saved = original.toMap();
     expect(original.count, 3);
     expect(original.analysis!.reading!.dissolvedOxygen, 1.2);
     expect(store.mortality.single.n, 3);
@@ -110,16 +183,14 @@ void main() {
             tester.element(find.byKey(const ValueKey('mortality-details'))))
         .pop();
     await tester.pumpAndSettle();
-    store.simAction('fixo');
+    service.readings = (_) => const [];
     await tester.tap(find.byTooltip('Edit record'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).at(0), '5');
     await tester.enterText(find.byType(TextField).at(1), 'Aerator checked');
     await tester.tap(find.text('Update'));
     await tester.pumpAndSettle();
-    final edited =
-        (jsonDecode(prefs.getString('demo_mortality_pond1')!) as List).single
-            as Map;
+    final edited = service.records.values.single.toMap();
     expect(edited['count'], 5);
     expect(edited['notes'], 'Aerator checked');
     expect(edited['date'], saved['date']);
@@ -135,7 +206,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Delete'));
     await tester.pumpAndSettle();
-    expect(jsonDecode(prefs.getString('demo_mortality_pond1')!), isEmpty);
+    expect(service.records, isEmpty);
     expect(store.mortality, isEmpty);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());

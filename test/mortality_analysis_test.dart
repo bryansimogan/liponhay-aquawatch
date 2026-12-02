@@ -137,7 +137,9 @@ void main() {
     expect(legacy.eventAt, isNull);
   });
 
-  test('localizes saved history and demo notes after switching language', () {
+  test(
+      'localizes saved history and verification notes after switching language',
+      () {
     final previous = appLang;
     addTearDown(() => appLang = previous);
     const history = AppNotification(
@@ -147,8 +149,8 @@ void main() {
       body: 'Pond 1 · pH 7.12, Temp 29.5 °C, DO 6.00 mg/L',
       timestamp: 1,
     );
-    const demo = AppNotification(
-      id: 'demo-1',
+    const verification = AppNotification(
+      id: 'verification-1',
       type: AppNotificationType.history,
       title: 'Naresolba · na-verify na ligtas',
       body:
@@ -162,7 +164,7 @@ void main() {
         contains('Palaisdaan 1 · pH 7.12, Temperatura 29.5'));
     appLang = 'en';
     expect(history.localizedTitle, history.title);
-    expect(demo.localizedTitle, 'Resolved · verified safe');
-    expect(demo.localizedBody, contains('Verified after 10 minutes'));
+    expect(verification.localizedTitle, 'Resolved · verified safe');
+    expect(verification.localizedBody, contains('Verified after 10 minutes'));
   });
 }

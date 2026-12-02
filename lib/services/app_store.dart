@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:collection';
 import 'dart:convert';
 import 'dart:math' show max;
 
@@ -7,22 +6,16 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/incident.dart';
-import '../models/gsm_config.dart';
-import '../models/app_notification.dart';
 import '../models/sensor_data.dart';
-import '../models/mortality_analysis.dart';
 import '../models/mortality_record.dart';
 import '../models/management_logs.dart';
 import '../models/water_quality.dart';
-import '../data/response_content.dart';
 import 'firebase_service.dart';
 import 'i18n.dart';
 import 'offline_cache_service.dart';
 import 'sync_service.dart';
 
-/// A locally-logged fish death, used by the response centre and reports. Kept
-/// separate from the Firebase [MortalityRecord] so the ported features work
-/// fully offline for the demo and defense.
+/// A saved fish death used by Management and Reports.
 class MortLog {
   final int n;
   final String cause;
@@ -33,85 +26,37 @@ class MortLog {
 
   const MortLog(
       {required this.n, required this.cause, required this.t, this.snap = ''});
-
-  Map<String, dynamic> toMap() => {'n': n, 'c': cause, 't': t, 'r': snap};
-  factory MortLog.fromMap(Map<dynamic, dynamic> m) => MortLog(
-        n: (m['n'] as num?)?.toInt() ?? 0,
-        cause: (m['c'] as String?) ?? '',
-        t: (m['t'] as num?)?.toInt() ?? 0,
-        snap: (m['r'] as String?) ?? '',
-      );
 }
 
-/// Central application store, ported from the AquaWatch prototype's `S` state
-/// plus its live simulation + incident state machine.
-///
-/// Owns the live readings (pH, temperature, dissolved oxygen), drives them with
-/// a simulation the demo panel can steer, opens and verifies incidents, and
-/// keeps the owner-entered data (harvest, stocking, promo, mortality, language)
-/// persisted to [SharedPreferences].
+/// Holds the latest hardware readings, incident history, and farm records.
 class AppStore extends ChangeNotifier {
-  AppStore({required this.simulation, DateTime Function()? clock})
-      : _clock = clock ?? DateTime.now;
+  AppStore({DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
 
   static const verificationPeriod = ManagementLogs.verificationPeriod;
   final DateTime Function() _clock;
-  Duration _demoOffset = Duration.zero;
-  int get nowMs => _clock().add(_demoOffset).millisecondsSinceEpoch;
+  int get nowMs => _clock().millisecondsSinceEpoch;
 
-  final bool simulation;
-  static const _demoPrefsKey = 'aqua_store_v1';
-  static const _livePrefsKey = 'aqua_store_live_v1';
+  static const _prefsKey = 'aqua_store_live_v1';
   static const _languageKey = 'aqua_language';
-  String get _prefsKey => simulation ? _demoPrefsKey : _livePrefsKey;
 
   // ─── Live readings ──────────────────────────────────────────────
   double ph = 7.99;
   double temp = 29.8;
   double doxy = 6.4;
   double? _ammoniaNh3;
-  int _demoLastReading = 0;
-  final _demoReadings = ListQueue<SensorData>();
-  Iterable<SensorData> get demoReadings => _demoReadings;
-  Timer? _scenario;
-  String? demoStage;
-  int? _demoPromoExpiry;
-
-  String? get demoPromoStatus {
-    final expiry = _demoPromoExpiry;
-    if (expiry == null) return null;
-    final left = expiry - nowMs;
-    if (left <= 0)
-      return L('Demo SIM promo expired', 'Expired na ang demo SIM promo');
-    final minutes = (left / 60000).ceil();
-    return L('Demo SIM promo: ${minutes ~/ 60} h ${minutes % 60} min left',
-        'Demo SIM promo: ${minutes ~/ 60} oras ${minutes % 60} minutong natitira');
-  }
-
-  void simPromo(Duration expiresIn) {
-    if (!simulation) return;
-    _demoPromoExpiry = nowMs + expiresIn.inMilliseconds;
-    _note(AppNotificationType.promo, L('Demo SIM promo', 'Demo SIM promo'),
-        demoPromoStatus!);
-    _save();
-    notifyListeners();
-  }
-
   SensorData get currentReading => SensorData(
         ph: ph,
         temperature: temp,
         dissolvedOxygen: doxy,
-        ammoniaNh3: simulation ? null : _ammoniaNh3,
-        timestamp: simulation ? _demoLastReading : _lastTimestamp,
+        ammoniaNh3: _ammoniaNh3,
+        timestamp: _lastTimestamp,
       );
 
   // ─── Owner / incident data ──────────────────────────────────────
   final List<Incident> incidents = [];
   final List<HarvestRecord> harvest = [];
   final List<MortLog> mortality = [];
-  final List<AppNotification> notes = [];
-  Stocking stock = const Stocking(n: 1000, area: 250, date: '2026-09-20');
-  GsmConfig promo = const GsmConfig();
+  Stocking stock = const Stocking(n: 0, area: 0, date: '');
 
   ManagementLogs _management = ManagementLogs();
   StreamSubscription<ManagementLogs>? _managementSubscription;
@@ -120,17 +65,15 @@ class AppStore extends ChangeNotifier {
   Future<void> _managementWrites = Future.value();
   bool _disposed = false;
   bool managementSyncFailed = false;
-  Timer? _tick;
   Timer? _readingExpiry;
   StreamSubscription<SensorData?>? _liveReadings;
   SyncService? _telemetry;
   int _lastTimestamp = 0;
   bool _readingFresh = false;
-  bool get hasCurrentReading => simulation || _readingFresh;
+  bool get hasCurrentReading => _readingFresh;
 
   // ─── Lifecycle ──────────────────────────────────────────────────
   Future<void> init() async {
-    if (!simulation) stock = const Stocking(n: 0, area: 0, date: '');
     await _load();
     final prefs = await SharedPreferences.getInstance();
     final selectedLanguage = prefs.getString(_languageKey);
@@ -139,26 +82,13 @@ class AppStore extends ChangeNotifier {
     }
     _management = ManagementLogs(
         incidents: incidents, lastReadingAt: _management.lastReadingAt);
-    if (!simulation) {
-      final cached = await OfflineCacheService.mortality('pond1');
-      if (cached.isNotEmpty) replaceMortalityRecords('pond1', cached);
-    }
-    if (simulation) {
-      _demoOffset = Duration(
-          milliseconds: max(
-              0, _management.lastReadingAt - _clock().millisecondsSinceEpoch));
-      _demoLastReading = nowMs;
-      _demoReadings.add(currentReading);
-      _tick ??= Timer.periodic(
-        const Duration(milliseconds: 1800),
-        (_) => _sampleDemo(),
-      );
-    }
+    final cached = await OfflineCacheService.mortality('pond1');
+    if (cached.isNotEmpty) replaceMortalityRecords('pond1', cached);
   }
 
   /// Starts after the live app has opened its Firebase session.
   void connectLive({Stream<SensorData?>? readings}) {
-    if (simulation || _liveReadings != null || _telemetry != null) return;
+    if (_liveReadings != null || _telemetry != null) return;
     if (readings == null) {
       final firebase = FirebaseService();
       _stockingSubscription = firebase.stockingStream('pond1').listen((value) {
@@ -221,7 +151,9 @@ class AppStore extends ChangeNotifier {
     temp = reading.temperature;
     doxy = reading.dissolvedOxygen;
     _ammoniaNh3 = reading.ammoniaNh3;
-    _checkReadings(reading.timestamp);
+    _replaceIncidents(_management.receive(reading));
+    _save();
+    notifyListeners();
     if (_managementSubscription != null) {
       final initial = [for (final i in incidents) Incident.fromMap(i.toMap())];
       _managementWrites = _managementWrites.then((_) async {
@@ -250,8 +182,6 @@ class AppStore extends ChangeNotifier {
   void stopReadings() {
     _telemetry?.receivedReading.removeListener(_receiveTelemetry);
     _telemetry = null;
-    _tick?.cancel();
-    _scenario?.cancel();
     _readingExpiry?.cancel();
     unawaited(_managementSubscription?.cancel());
     unawaited(_mortalitySubscription?.cancel());
@@ -271,8 +201,6 @@ class AppStore extends ChangeNotifier {
     _managementSubscription?.cancel();
     _mortalitySubscription?.cancel();
     _stockingSubscription?.cancel();
-    _tick?.cancel();
-    _scenario?.cancel();
     _readingExpiry?.cancel();
     _liveReadings?.cancel();
     super.dispose();
@@ -337,131 +265,6 @@ class AppStore extends ChangeNotifier {
           cycleDeaths -
           cycleHarvest.fold<int>(0, (total, h) => total + h.n));
 
-  void simProblem(String key, {bool critical = false}) {
-    if (!simulation) return;
-    switch (key) {
-      case 'ph':
-        ph = critical ? 10.5 : 9.2;
-      case 'pl':
-        ph = critical ? 3.8 : 5.8;
-      case 't':
-        temp = critical ? 36.5 : 33.5;
-      case 'tc':
-        temp = critical ? 18.5 : 22.5;
-      case 'o':
-        doxy = critical ? 1.2 : 2.6;
-    }
-    _sampleDemo();
-  }
-
-  void simAction(String key) {
-    if (!simulation) return;
-    switch (key) {
-      case 'fixo':
-        doxy = 6.4;
-      case 'fixph':
-        ph = 7.99;
-      case 'fixt':
-        temp = 29.8;
-    }
-    _sampleDemo();
-  }
-
-  void simReset() {
-    if (!simulation) return;
-    _scenario?.cancel();
-    demoStage = null;
-    ph = 7.99;
-    temp = 29.8;
-    doxy = 6.4;
-    _sampleDemo();
-  }
-
-  void simAdvance(Duration elapsed) {
-    if (!simulation) return;
-    _demoOffset += elapsed;
-    _sampleDemo();
-  }
-
-  void simScenario(String key) {
-    if (!simulation) return;
-    simReset();
-    final (problem, recovery) = switch (key) {
-      'ph' => ('ph', 'fixph'),
-      't' => ('t', 'fixt'),
-      _ => ('o', 'fixo'),
-    };
-    final unresolved = key == 'unresolved';
-    demoStage =
-        L('1/3 Abnormal reading detected', '1/3 May abnormal na reading');
-    simProblem(problem, critical: unresolved);
-    _scenario = Timer(const Duration(seconds: 12), () {
-      if (unresolved) {
-        demoStage = L('3/3 Still unsafe after the response window (demo time)',
-            '3/3 Hindi pa rin ligtas matapos ang takdang oras (demo)');
-        simAdvance(const Duration(hours: 3));
-        return;
-      }
-      demoStage = L('2/3 Back in range. The 10-minute check has started.',
-          '2/3 Bumalik sa ligtas na saklaw. Nagsimula ang 10-minutong pag-verify.');
-      simAction(recovery);
-      _scenario = Timer(const Duration(seconds: 20), () {
-        demoStage = L('3/3 Advanced the demo clock by 10 minutes.',
-            '3/3 Inabante ang oras ng demo nang 10 minuto.');
-        simAdvance(verificationPeriod);
-      });
-    });
-  }
-
-  void _sampleDemo() {
-    _demoLastReading = nowMs;
-    if (_demoReadings.isNotEmpty &&
-        _demoReadings.last.timestamp == _demoLastReading) {
-      _demoReadings.removeLast();
-    }
-    _demoReadings.add(currentReading);
-    final cutoff = _demoLastReading - MortalityAnalysis.maxGap.inMilliseconds;
-    while (_demoReadings.first.timestamp < cutoff) {
-      _demoReadings.removeFirst();
-    }
-    _checkReadings(_demoLastReading);
-  }
-
-  void _checkReadings(int sampledAt) {
-    final previous = {
-      if (simulation)
-        for (final i in incidents) i.id: Incident.fromMap(i.toMap()),
-    };
-    _replaceIncidents(
-        _management.receive(currentReading, allowDemoTimeJump: simulation));
-    for (final incident in simulation ? incidents : const <Incident>[]) {
-      final before = previous[incident.id];
-      if (before == null) {
-        _note(AppNotificationType.alert, incident.title,
-            '${paramMeta[incident.p]!.label} ${incident.val} · Pond 1');
-      } else if (before.st != incident.st ||
-          before.safeSince != incident.safeSince) {
-        final title = incident.st == 'resolved'
-            ? L('Resolved · verified safe', 'Naresolba · na-verify na ligtas')
-            : incident.st == 'unresolved'
-                ? L('Not resolved', 'Hindi naresolba')
-                : incident.isVerifying
-                    ? L('Back in range · verifying',
-                        'Bumalik sa ligtas na saklaw · bine-verify')
-                    : L('Unsafe again · verification reset',
-                        'Hindi ligtas muli · na-reset ang pag-verify');
-        _note(
-            incident.st == 'unresolved'
-                ? AppNotificationType.alert
-                : AppNotificationType.history,
-            title,
-            incident.rem.lastOrNull?.note ?? incident.title);
-      }
-    }
-    _save();
-    notifyListeners();
-  }
-
   void _replaceIncidents(ManagementLogs state) {
     final existing = {for (final i in incidents) i.id: i};
     final updated = <Incident>[];
@@ -511,21 +314,15 @@ class AppStore extends ChangeNotifier {
   // ─── Owner actions ──────────────────────────────────────────────
   Future<void> saveStocking(Stocking value, {FirebaseService? firebase}) async {
     if (!value.isValid) throw ArgumentError('Invalid stocking information.');
-    if (!simulation) {
-      await (firebase ?? FirebaseService()).saveStocking('pond1', value);
-    }
+    await (firebase ?? FirebaseService()).saveStocking('pond1', value);
     if (_disposed) return;
-    if (simulation || _stockingSubscription == null) stock = value;
+    if (_stockingSubscription == null) stock = value;
     await _save();
     if (!_disposed) notifyListeners();
   }
 
   void addHarvest(HarvestRecord h) {
     harvest.insert(0, h);
-    _note(
-        AppNotificationType.history,
-        L('Harvest logged', 'Naitala ang harvest'),
-        '${h.n} ${L('fish', 'isda')} · ${h.kg.toStringAsFixed(1)} kg');
     _save();
     notifyListeners();
   }
@@ -534,44 +331,6 @@ class AppStore extends ChangeNotifier {
     harvest.removeWhere((h) => h.id == id);
     _save();
     notifyListeners();
-  }
-
-  void setPromo(GsmConfig p) {
-    promo = p;
-    _save();
-    notifyListeners();
-  }
-
-  void markNoteRead(String id) {
-    final index = notes.indexWhere((note) => note.id == id && !note.read);
-    if (index < 0) return;
-    notes[index] = notes[index].copyWith(read: true);
-    _save();
-    notifyListeners();
-  }
-
-  void markNotesSeen() {
-    for (var i = 0; i < notes.length; i++) {
-      if (!notes[i].read) notes[i] = notes[i].copyWith(read: true);
-    }
-    _save();
-    notifyListeners();
-  }
-
-  int get unseenNotes => notes.where((n) => !n.read).length;
-
-  void _note(AppNotificationType type, String title, String body) {
-    notes.insert(
-      0,
-      AppNotification(
-        id: '${DateTime.now().microsecondsSinceEpoch}',
-        type: type,
-        title: title,
-        body: body,
-        timestamp: DateTime.now().millisecondsSinceEpoch,
-      ),
-    );
-    if (notes.length > 60) notes.removeRange(60, notes.length);
   }
 
   // ─── Persistence ────────────────────────────────────────────────
@@ -583,10 +342,7 @@ class AppStore extends ChangeNotifier {
         'inc': incidents.map((i) => i.toMap()).toList(),
         'management_last_reading_at': _management.lastReadingAt,
         'harv': harvest.map((h) => h.toMap()).toList(),
-        if (simulation) 'mort': mortality.map((m) => m.toMap()).toList(),
-        'notes': notes.map((n) => n.toMap()).toList(),
         'stock': stock.toMap(),
-        'promo': promo.toMap(),
       };
       await prefs.setString(_prefsKey, jsonEncode(data));
     } catch (_) {/* best-effort */}
@@ -596,12 +352,7 @@ class AppStore extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_prefsKey);
-      if (raw == null) {
-        if (simulation) {
-          _seed();
-        }
-        return;
-      }
+      if (raw == null) return;
       final m = jsonDecode(raw) as Map<String, dynamic>;
       _loadFarmDetails(m);
       incidents
@@ -615,20 +366,7 @@ class AppStore extends ChangeNotifier {
           incidents: incidents,
           lastReadingAt:
               (m['management_last_reading_at'] as num?)?.toInt() ?? 0);
-      if (simulation) {
-        mortality
-          ..clear()
-          ..addAll(((m['mort'] as List?) ?? [])
-              .map((e) => MortLog.fromMap(e as Map)));
-      }
-      notes
-        ..clear()
-        ..addAll(((m['notes'] as List?) ?? [])
-            .map((e) => AppNotification.fromMap(Map<String, dynamic>.from(e))));
-      if (m['promo'] != null) promo = GsmConfig.fromMap(m['promo'] as Map);
-    } catch (_) {
-      if (simulation) _seed();
-    }
+    } catch (_) {/* best-effort */}
   }
 
   void _loadFarmDetails(Map<String, dynamic> data) {
@@ -641,38 +379,5 @@ class AppStore extends ChangeNotifier {
       final value = Stocking.tryFromMap(saved);
       if (value != null) stock = value;
     }
-  }
-
-  /// First-run seed so the response centre and reports are not empty.
-  void _seed() {
-    final now = DateTime.now().millisecondsSinceEpoch;
-    stock = Stocking(n: 1000, area: 250, date: '${DateTime.now().year}-09-20');
-    promo = GsmConfig.promo(name: 'AllNetSurf10', days: 1);
-    // One already-resolved high-pH incident so history/reports read true.
-    incidents
-      ..clear()
-      ..add(Incident(
-        id: now - 7200000,
-        p: 'ph',
-        title: L('High pH', 'Mataas na pH'),
-        val: '8.90',
-        ts: now - 7200000,
-        lvl: 'warn',
-        st: 'resolved',
-        act: true,
-        actAt: now - 6900000,
-        closedAt: now - 6240000,
-        after: '8.10',
-        rem: [
-          IncidentRemark(
-              t: now - 6900000,
-              action:
-                  L('Partial water change', 'Bahagyang pagpapalit ng tubig')),
-          IncidentRemark(
-              t: now - 6240000,
-              note: L('Auto-verified: pH 8.90 → 8.10 after the action.',
-                  'Awtomatikong na-verify: pH 8.90 → 8.10 matapos ang aksyon.')),
-        ],
-      ));
   }
 }

@@ -5,6 +5,7 @@ import 'package:fish_farm_app/screens/manage_screen.dart';
 import 'package:fish_farm_app/services/app_store.dart';
 import 'package:fish_farm_app/services/firebase_service.dart';
 import 'package:fish_farm_app/services/i18n.dart';
+import 'package:fish_farm_app/services/offline_cache_service.dart';
 import 'package:fish_farm_app/widgets/stocking_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,6 +19,18 @@ class _FailingStockingService extends FirebaseService {
       throw StateError('Write rejected');
 }
 
+class _AcceptingStockingService extends FirebaseService {
+  @override
+  Future<void> saveStocking(String pondId, Stocking value) async {}
+}
+
+class _StockingStore extends AppStore {
+  @override
+  Future<void> saveStocking(Stocking value, {FirebaseService? firebase}) =>
+      super.saveStocking(value,
+          firebase: firebase ?? _AcceptingStockingService());
+}
+
 void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({'aqua_language': 'en'});
@@ -25,7 +38,7 @@ void main() {
   });
 
   test('a fresh live installation has no fabricated stock count', () async {
-    final store = AppStore(simulation: false);
+    final store = AppStore();
     addTearDown(store.dispose);
     await store.init();
     expect(store.stock.n, 0);
@@ -39,7 +52,7 @@ void main() {
       'aqua_store_v1': '{"stock":{"n":1000,"area":250,"date":"2026-09-20"},'
           '"harv":[{"id":1,"t":1795050000000,"n":100,"kg":20}]}',
     });
-    final store = AppStore(simulation: false);
+    final store = AppStore();
     addTearDown(store.dispose);
     await store.init();
     expect(store.stock.n, 0);
@@ -48,7 +61,7 @@ void main() {
   });
 
   test('a rejected live save preserves the last known stock', () async {
-    final store = AppStore(simulation: false);
+    final store = AppStore();
     addTearDown(store.dispose);
     await store.init();
     store.stock = const Stocking(n: 100, area: 50, date: '2026-11-19');
@@ -68,7 +81,7 @@ void main() {
               '"mort":[{"n":7,"c":"Old sample","t":1795412888000}],'
               '"harv":[{"id":1,"t":1795412888000,"n":20,"kg":8.6}]}',
     });
-    final store = AppStore(simulation: false);
+    final store = AppStore();
     addTearDown(store.dispose);
     await store.init();
     expect(store.stock.n, 1000);
@@ -83,13 +96,10 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final store = AppStore(simulation: true);
+    final AppStore store = _StockingStore();
     addTearDown(store.dispose);
     addTearDown(() => appLang = 'tl');
-    await store.init();
-    store.stopReadings();
-    store.harvest.clear();
-    store.replaceMortalityRecords('pond1', [
+    await OfflineCacheService.saveMortality('pond1', [
       MortalityRecord(
           id: 'one',
           date: '2026-11-19',
@@ -99,6 +109,8 @@ void main() {
           possibleCause: '',
           timestamp: 1795050000000)
     ]);
+    await store.init();
+    store.stock = const Stocking(n: 1000, area: 250, date: '2026-09-20');
     final originalDate = store.stock.date;
     await tester.pumpWidget(ChangeNotifierProvider.value(
         value: store,
@@ -126,10 +138,9 @@ void main() {
     expect(store.mortality.single.n, 3);
     expect(store.aliveCount, 497);
     expect(find.byType(StockingSheet), findsNothing);
-    final restored = AppStore(simulation: true);
+    final restored = AppStore();
     addTearDown(restored.dispose);
     await restored.init();
-    restored.stopReadings();
     expect(restored.stock.toMap(), store.stock.toMap());
     expect(restored.aliveCount, 497);
     expect(tester.takeException(), isNull);
@@ -137,11 +148,11 @@ void main() {
   });
 
   testWidgets('invalid pond area keeps the saved stock intact', (tester) async {
-    final store = AppStore(simulation: true);
+    final store = AppStore();
     addTearDown(store.dispose);
     addTearDown(() => appLang = 'tl');
     await store.init();
-    store.stopReadings();
+    store.stock = const Stocking(n: 1000, area: 250, date: '2026-09-20');
     final saved = store.stock.toMap();
     await tester.pumpWidget(ChangeNotifierProvider.value(
         value: store,

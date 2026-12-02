@@ -24,7 +24,7 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     appLang = 'en';
-    store = AppStore(simulation: false);
+    store = AppStore();
     store.stock = const Stocking(n: 1000, area: 250.5, date: '2026-09-20');
   });
   tearDown(() {

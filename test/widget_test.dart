@@ -383,7 +383,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final store = AppStore(simulation: true);
+      final store = AppStore();
       addTearDown(store.dispose);
       final sync = SyncService.instance;
       sync.phoneOnline.value = true;

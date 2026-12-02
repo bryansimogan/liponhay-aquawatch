@@ -14,7 +14,6 @@ import '../widgets/expandable_notice.dart';
 import '../widgets/fade_through_route.dart';
 import 'alerts_screen.dart';
 import 'history_screen.dart';
-import 'manage_screen.dart';
 import 'settings_screen.dart';
 
 /// In-app inbox for History records, Alerts, and SIM promo reminders.
@@ -23,12 +22,11 @@ class NotificationsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final store = context.watch<AppStore>();
+    context.select<AppStore, String>((store) => store.lang);
     final service = NotificationService.instance;
     return ValueListenableBuilder<List<AppNotification>>(
       valueListenable: service.items,
-      builder: (context, liveItems, _) {
-        final items = store.simulation ? store.notes : liveItems;
+      builder: (context, items, _) {
         return Scaffold(
           backgroundColor: Colors.transparent,
           body: Column(
@@ -68,9 +66,7 @@ class NotificationsScreen extends StatelessWidget {
                           ),
                           if (items.any((item) => !item.read))
                             TextButton(
-                              onPressed: store.simulation
-                                  ? store.markNotesSeen
-                                  : service.markAllRead,
+                              onPressed: service.markAllRead,
                               child: Text(
                                   L('Mark all read', 'Markahang nabasa lahat')),
                             ),
@@ -102,28 +98,20 @@ class NotificationsScreen extends StatelessWidget {
 
   Widget _item(BuildContext context, AppNotification item) {
     final palette = AppTheme.of(context);
-    final store = context.read<AppStore>();
-    final (icon, color, label, destination) =
-        switch ((store.simulation, item.type)) {
-      (true, AppNotificationType.history || AppNotificationType.alert) => (
-          Icons.assignment_outlined,
-          palette.aqua,
-          L('Open Management', 'Buksan ang Pamahalaan'),
-          const ManageScreen(),
-        ),
-      (false, AppNotificationType.history) => (
+    final (icon, color, label, destination) = switch (item.type) {
+      AppNotificationType.history => (
           Icons.show_chart_rounded,
           palette.deep,
           L('Open History', 'Buksan ang Kasaysayan'),
           const HistoryScreen(),
         ),
-      (false, AppNotificationType.alert) => (
+      AppNotificationType.alert => (
           Icons.error_outline_rounded,
           palette.statusColor(item.severity ?? 'critical'),
           L('Open Alerts', 'Buksan ang Mga Alerto'),
           const AlertsScreen(),
         ),
-      (_, AppNotificationType.promo) => (
+      AppNotificationType.promo => (
           Icons.sim_card_alert_outlined,
           palette.amber,
           L('Open Settings', 'Buksan ang Setting'),
@@ -136,7 +124,7 @@ class NotificationsScreen extends StatelessWidget {
       title: item.localizedTitle,
       timestamp: item.timestamp > 0
           ? DateFormat.MMMd(appDateLocale).add_jm().format(
-                item.type == AppNotificationType.alert && !store.simulation
+                item.type == AppNotificationType.alert
                     ? DateTime.fromMillisecondsSinceEpoch(item.timestamp,
                             isUtc: true)
                         .add(const Duration(hours: 8))
@@ -148,11 +136,7 @@ class NotificationsScreen extends StatelessWidget {
       unread: !item.read,
       onExpansionChanged: (expanded) {
         if (!expanded || item.read) return;
-        if (store.simulation) {
-          store.markNoteRead(item.id);
-        } else {
-          NotificationService.instance.markRead(item.id);
-        }
+        NotificationService.instance.markRead(item.id);
       },
       details: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

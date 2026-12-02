@@ -1,8 +1,7 @@
 import '../services/i18n.dart';
 import 'app_notification.dart';
 
-/// Displays saved system notifications in the selected language. Firebase
-/// notes and older demo notes keep their original storage format.
+/// Displays saved system notifications in the selected language.
 extension NotificationCopy on AppNotification {
   String get localizedTitle {
     final days = RegExp(r'^SIM promo expires in (\d+) days$').firstMatch(title);
@@ -20,15 +19,6 @@ extension NotificationCopy on AppNotification {
         return body.substring(0, separator + 3) +
             _translate(body.substring(separator + 3), _phrases);
       }
-    }
-    final demoPromo = RegExp(
-      r'^Demo SIM promo: (\d+) (?:h|oras) (\d+) (?:min left|minutong natitira)$',
-    ).firstMatch(body);
-    if (demoPromo != null) {
-      return L(
-        'Demo SIM promo: ${demoPromo[1]} h ${demoPromo[2]} min left',
-        'Demo SIM promo: ${demoPromo[1]} oras ${demoPromo[2]} minutong natitira',
-      );
     }
     return _translate(body, _phrases);
   }
@@ -105,7 +95,6 @@ const _phrases = {
       'I-renew ngayon para patuloy na gumana ang mga SMS alerto.',
   'Renew it before expiry to avoid interrupted SMS alerts.':
       'I-renew bago mag-expire para magpatuloy ang mga SMS alerto.',
-  'Demo SIM promo expired': 'Expired na ang demo SIM promo',
   'Aerator / oxygen input': 'Aerator / dagdag na oxygen',
   'Water treatment / partial exchange':
       'Panggagamot ng tubig / bahagyang palit-tubig',

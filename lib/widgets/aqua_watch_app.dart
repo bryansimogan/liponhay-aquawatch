@@ -29,7 +29,6 @@ class _AquaWatchAppState extends State<AquaWatchApp> {
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider<AppStore>.value(
-      key: ValueKey(_store.simulation),
       value: _store,
       child: ValueListenableBuilder<ThemeMode>(
         valueListenable: AppAppearance.mode,

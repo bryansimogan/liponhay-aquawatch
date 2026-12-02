@@ -13,7 +13,7 @@ void main() {
     final now = DateTime(2026, 11, 19, 9);
     final readings = StreamController<SensorData?>(sync: true);
     addTearDown(readings.close);
-    final store = AppStore(simulation: false, clock: () => now);
+    final store = AppStore(clock: () => now);
     addTearDown(store.dispose);
     await store.init();
     store.connectLive(readings: readings.stream);
@@ -26,51 +26,81 @@ void main() {
     expect(store.currentReading.ammoniaNh3, .12);
   });
 
-  test('demo recovery restarts after a relapse and resolves at ten minutes',
+  test('live recovery restarts after a relapse and resolves at ten minutes',
       () async {
-    final store = AppStore(
-      simulation: true,
-      clock: () => DateTime(2026, 11, 16, 9),
-    );
+    var now = DateTime(2026, 11, 16, 9);
+    final readings = StreamController<SensorData?>(sync: true);
+    addTearDown(readings.close);
+    final store = AppStore(clock: () => now);
     addTearDown(store.dispose);
     await store.init();
+    store.connectLive(readings: readings.stream);
 
-    store.simProblem('ph');
+    void sample(double ph, {int seconds = 1}) {
+      now = now.add(Duration(seconds: seconds));
+      readings.add(SensorData(
+        ph: ph,
+        temperature: 29,
+        dissolvedOxygen: 6,
+        timestamp: now.millisecondsSinceEpoch,
+      ));
+    }
+
+    void remainSafeForNineMinutesAnd59Seconds() {
+      for (var i = 0; i < 9; i++) {
+        sample(7.99, seconds: 60);
+      }
+      sample(7.99, seconds: 59);
+    }
+
+    sample(9.2);
     final incident = store.openIncidents.single;
     expect(store.currentReading.ph, 9.2);
     expect(incident.isVerifying, isFalse);
 
-    store.simAction('fixph');
-    expect(store.currentReading.ph, 7.99);
+    sample(7.99);
     expect(incident.isVerifying, isTrue);
     expect(store.allSafe, isFalse);
 
-    store.simAdvance(const Duration(minutes: 9, seconds: 59));
+    remainSafeForNineMinutesAnd59Seconds();
     expect(incident.isOpen, isTrue);
-    store.simProblem('ph');
+    sample(9.2);
     expect(incident.safeSince, isNull);
 
-    store.simAction('fixph');
-    store.simAdvance(const Duration(minutes: 9, seconds: 59));
+    sample(7.99);
+    remainSafeForNineMinutesAnd59Seconds();
     expect(incident.isOpen, isTrue);
-    store.simAdvance(const Duration(seconds: 1));
+    sample(7.99);
     expect(incident.st, 'resolved');
     expect(incident.closedAt! - incident.safeSince!, 600000);
     expect(store.allSafe, isTrue);
   });
 
-  test('demo remains unsafe when its response window ends', () async {
-    final store = AppStore(simulation: true);
+  test('a live incident stays unsafe when its response window ends', () async {
+    var now = DateTime(2026, 11, 16, 9);
+    final readings = StreamController<SensorData?>(sync: true);
+    addTearDown(readings.close);
+    final store = AppStore(clock: () => now);
     addTearDown(store.dispose);
     await store.init();
+    store.connectLive(readings: readings.stream);
 
-    store.simProblem('o', critical: true);
+    void sample() => readings.add(SensorData(
+          ph: 7.9,
+          temperature: 29,
+          dissolvedOxygen: 1.2,
+          timestamp: now.millisecondsSinceEpoch,
+        ));
+
+    sample();
     final incident = store.openIncidents.single;
-    store.simAdvance(const Duration(hours: 3));
+    now = now.add(const Duration(hours: 3));
+    sample();
     expect(incident.st, 'unresolved');
     expect(store.openIncidents, isEmpty);
     expect(store.allSafe, isFalse);
-    store.simAdvance(const Duration(seconds: 2));
+    now = now.add(const Duration(seconds: 2));
+    sample();
     expect(store.openIncidents, isEmpty);
   });
 
@@ -78,7 +108,7 @@ void main() {
     var now = DateTime(2026, 11, 16, 9);
     final readings = StreamController<SensorData?>(sync: true);
     addTearDown(readings.close);
-    final store = AppStore(simulation: false, clock: () => now);
+    final store = AppStore(clock: () => now);
     addTearDown(store.dispose);
     await store.init();
     store.connectLive(readings: readings.stream);

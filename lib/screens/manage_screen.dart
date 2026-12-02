@@ -129,11 +129,7 @@ class _ManageScreenState extends State<ManageScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                  context.read<AppStore>().simulation
-                      ? L('Demo Mode · Response centre',
-                          'Demo Mode · Sentro ng Pagtugon')
-                      : L('Response centre', 'Sentro ng Pagtugon'),
+              Text(L('Response centre', 'Sentro ng Pagtugon'),
                   style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -858,7 +854,7 @@ class _IncidentDetailSheetState extends State<_IncidentDetailSheet> {
                     fontSize: 12, color: AppTheme.of(context).inkSoft)),
           if (open) _incidentCountdown(context, s, i),
           const SizedBox(height: 16),
-          _steps(context, i, s.simulation),
+          _steps(context, i),
           const SizedBox(height: 16),
           _riskBlock(context, rk, crit),
           const SizedBox(height: 16),
@@ -879,7 +875,7 @@ class _IncidentDetailSheetState extends State<_IncidentDetailSheet> {
     );
   }
 
-  Widget _steps(BuildContext context, Incident i, bool simulation) {
+  Widget _steps(BuildContext context, Incident i) {
     Widget step(String label, bool on) => Expanded(
           child: Column(
             children: [
@@ -912,12 +908,7 @@ class _IncidentDetailSheetState extends State<_IncidentDetailSheet> {
     return Row(
       children: [
         step(L('Detected', 'Natukoy'), true),
-        if (i.sms)
-          step(
-              simulation
-                  ? L('SIMULATED SMS', 'SIMULATED NA SMS')
-                  : L('SMS sent', 'Naipadala ang SMS'),
-              true),
+        if (i.sms) step(L('SMS sent', 'Naipadala ang SMS'), true),
         step(
             L('Verifying', 'Bine-verify'), i.isVerifying || i.st == 'resolved'),
         step(

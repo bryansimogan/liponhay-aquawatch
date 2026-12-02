@@ -6,7 +6,6 @@ import '../app_theme.dart';
 import '../models/sensor_data.dart';
 import '../models/water_quality.dart';
 import '../services/firebase_service.dart';
-import '../services/simulation_service.dart';
 import '../widgets/app_bottom_nav.dart';
 import '../widgets/app_header.dart';
 import '../widgets/chart_widget.dart';
@@ -27,10 +26,8 @@ class HistoryScreen extends StatefulWidget {
 
 class _HistoryScreenState extends State<HistoryScreen> {
   final FirebaseService _firebase = FirebaseService();
-  final SimulationService _sim = SimulationService();
 
   String _pondId = 'pond1';
-  final bool _simMode = false;
   bool _loading = true;
 
   /// Hours of history to show, when following a rolling range.
@@ -101,17 +98,6 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final points = _month != null
         ? 150
         : (_rangeHours <= 24 ? 48 : (_rangeHours <= 168 ? 84 : 120));
-
-    if (_simMode) {
-      final list = _sim.generateHistory(_pondId, count: points);
-      if (mounted && token == _loadToken) {
-        setState(() {
-          _history = list;
-          _loading = false;
-        });
-      }
-      return;
-    }
 
     List<SensorData> list = const [];
     bool timedOut = false;

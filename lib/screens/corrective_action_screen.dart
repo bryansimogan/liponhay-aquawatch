@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import '../app_theme.dart';
 import '../models/sensor_data.dart';
 import '../services/firebase_service.dart';
-import '../services/simulation_service.dart';
 import '../widgets/loading_emblem.dart';
 import '../widgets/reveal.dart';
 
@@ -17,41 +16,26 @@ class CorrectiveActionScreen extends StatefulWidget {
 
 class _CorrectiveActionScreenState extends State<CorrectiveActionScreen> {
   final FirebaseService _firebase = FirebaseService();
-  final SimulationService _sim = SimulationService();
 
   SensorData? _currentData;
   bool _loading = true;
-  final bool _simMode = false;
 
   @override
   void initState() {
     super.initState();
-    _loadMode();
-  }
-
-  Future<void> _loadMode() async {
     _loadData();
   }
 
   Future<void> _loadData() async {
-    if (_simMode) {
-      final history = _sim.generateHistory('pond1', count: 1);
-      if (history.isNotEmpty) {
-        setState(() {
-          _currentData = history.last;
-          _loading = false;
-        });
-      }
-    } else {
-      try {
-        final data = await _firebase.getCurrentReading('pond1');
-        setState(() {
-          _currentData = data;
-          _loading = false;
-        });
-      } catch (e) {
-        setState(() => _loading = false);
-      }
+    try {
+      final data = await _firebase.getCurrentReading('pond1');
+      if (!mounted) return;
+      setState(() {
+        _currentData = data;
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
     }
   }
 

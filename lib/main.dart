@@ -16,7 +16,7 @@ Future<void> main() async {
   // Retire the legacy demo preference, including existing installations.
   await prefs.remove('simulation_mode');
   await AppAppearance.load();
-  final store = AppStore(simulation: false);
+  final store = AppStore();
   await store.init();
 
   runApp(AquaWatchApp(store: store, home: const SplashScreen()));
